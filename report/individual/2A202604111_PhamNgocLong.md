@@ -79,6 +79,7 @@ Chỉ giữ và điền các dòng bonus bạn đã làm. Xóa cả mục này n
 
 ## Ghi nhận hỗ trợ
 
-Antigravity: hướng dẫn code và hỗ trợ tôi debug code
+Antigravity: hướng dẫn code và hỗ trợ tôi debug code cho checkpoint 1.
 Tài liệu công thức lấy từ video bài giảng, để code checkpoint 1.
 Antigravity: Giúp tôi điền báo cáo phần 1, tôi đã tự tính tay IK trên điểm (0.5, 0.2), chỉ nhờ Antigravity trình bày.
+Antigravity: code giúp tôi checkpoint 2

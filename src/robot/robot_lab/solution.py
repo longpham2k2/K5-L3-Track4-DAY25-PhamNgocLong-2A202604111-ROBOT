@@ -148,7 +148,60 @@ def astar(occ, start, goal):
         is blocked or outside the grid) and the number of cells popped from the open list.
     """
     # BEGIN TODO 3
-    raise NotImplementedError("TODO 3 chưa làm")
+    occ_arr = np.asarray(occ, dtype=bool)
+    nx, ny = occ_arr.shape
+    start = (int(start[0]), int(start[1]))
+    goal = (int(goal[0]), int(goal[1]))
+
+    def in_bounds(c):
+        return 0 <= c[0] < nx and 0 <= c[1] < ny
+
+    if not in_bounds(start) or not in_bounds(goal) or occ_arr[start] or occ_arr[goal]:
+        return None, 0
+
+    def octile(a, b):
+        dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+        return max(dx, dy) + (math.sqrt(2.0) - 1.0) * min(dx, dy)
+
+    neighbors = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0),
+                 (-1, -1, math.sqrt(2.0)), (-1, 1, math.sqrt(2.0)),
+                 (1, -1, math.sqrt(2.0)), (1, 1, math.sqrt(2.0))]
+
+    open_heap = [(octile(start, goal), 0.0, start)]
+    g_score = {start: 0.0}
+    came_from = {}
+    closed = set()
+    n_expanded = 0
+
+    while open_heap:
+        _, g, cur = heapq.heappop(open_heap)
+        if cur in closed:
+            continue
+        closed.add(cur)
+        n_expanded += 1
+        if cur == goal:
+            path = [cur]
+            while cur in came_from:
+                cur = came_from[cur]
+                path.append(cur)
+            path.reverse()
+            return path, n_expanded
+
+        ci, cj = cur
+        for di, dj, step_cost in neighbors:
+            ni, nj = ci + di, cj + dj
+            nxt = (ni, nj)
+            if not in_bounds(nxt) or occ_arr[nxt] or nxt in closed:
+                continue
+            if di != 0 and dj != 0 and (occ_arr[ci + di, cj] or occ_arr[ci, cj + dj]):
+                continue
+            tentative_g = g + step_cost
+            if tentative_g < g_score.get(nxt, math.inf):
+                g_score[nxt] = tentative_g
+                came_from[nxt] = cur
+                heapq.heappush(open_heap, (tentative_g + octile(nxt, goal), tentative_g, nxt))
+
+    return None, n_expanded
     # END TODO 3
 
 
@@ -176,7 +229,99 @@ def rrt_star(is_free, start, goal, bounds, rng, n_iter: int = 1500, step: float 
         where ``first_iter`` is the iteration at which the goal was first reached.
     """
     # BEGIN TODO 4
-    raise NotImplementedError("TODO 4 chưa làm")
+    start_pt = np.asarray(start, dtype=float)
+    goal_pt = np.asarray(goal, dtype=float)
+    xmin, ymin, xmax, ymax = bounds
+
+    nodes = np.empty((n_iter + 1, 2), dtype=float)
+    nodes[0] = start_pt
+    n = 1
+    parents = [-1]
+    costs = [0.0]
+    children = [[]]
+    goal_parents = []
+    first_iter = None
+
+    for it in range(n_iter):
+        if rng.random() < goal_bias:
+            sample = goal_pt
+        else:
+            sample = np.array([rng.uniform(xmin, xmax), rng.uniform(ymin, ymax)], dtype=float)
+
+        dists = np.linalg.norm(nodes[:n] - sample, axis=1)
+        nearest_idx = int(np.argmin(dists))
+        nearest = nodes[nearest_idx]
+        d = float(dists[nearest_idx])
+
+        if d > step:
+            new_pt = nearest + (step / d) * (sample - nearest)
+        else:
+            new_pt = sample.copy()
+
+        if not is_free(nearest, new_pt):
+            continue
+
+        near_dists = np.linalg.norm(nodes[:n] - new_pt, axis=1)
+        near_idxs = np.where(near_dists <= radius)[0]
+
+        best_parent = nearest_idx
+        best_cost = costs[nearest_idx] + float(np.linalg.norm(new_pt - nearest))
+        for idx in near_idxs:
+            idx = int(idx)
+            if idx == nearest_idx:
+                continue
+            cand_cost = costs[idx] + float(near_dists[idx])
+            if cand_cost < best_cost and is_free(nodes[idx], new_pt):
+                best_parent = idx
+                best_cost = cand_cost
+
+        new_idx = n
+        nodes[new_idx] = new_pt
+        parents.append(best_parent)
+        costs.append(best_cost)
+        children[best_parent].append(new_idx)
+        children.append([])
+        n += 1
+
+        for idx in near_idxs:
+            idx = int(idx)
+            if idx == best_parent:
+                continue
+            rewire_cost = best_cost + float(near_dists[idx])
+            if rewire_cost < costs[idx] and is_free(new_pt, nodes[idx]):
+                children[parents[idx]].remove(idx)
+                parents[idx] = new_idx
+                children[new_idx].append(idx)
+                delta = rewire_cost - costs[idx]
+                stack = [idx]
+                while stack:
+                    u = stack.pop()
+                    costs[u] += delta
+                    stack.extend(children[u])
+
+        if float(np.linalg.norm(new_pt - goal_pt)) <= goal_tol and is_free(new_pt, goal_pt):
+            goal_parents.append(new_idx)
+            if first_iter is None:
+                first_iter = it
+
+    if not goal_parents:
+        return None, {"n_nodes": n, "cost": math.inf, "first_iter": None}
+
+    best_gp = min(goal_parents, key=lambda idx: costs[idx] + float(np.linalg.norm(nodes[idx] - goal_pt)))
+    total_cost = float(costs[best_gp] + np.linalg.norm(nodes[best_gp] - goal_pt))
+
+    path_pts = []
+    cur = best_gp
+    while cur != -1:
+        path_pts.append(nodes[cur])
+        cur = parents[cur]
+    path_pts.reverse()
+    if np.linalg.norm(path_pts[-1] - goal_pt) > 1e-12:
+        path_pts.append(goal_pt.copy())
+    else:
+        path_pts[-1] = goal_pt.copy()
+
+    return np.asarray(path_pts, dtype=float), {"n_nodes": n, "cost": total_cost, "first_iter": first_iter}
     # END TODO 4
 
 
@@ -189,7 +334,18 @@ def shortcut(path, is_free, rng, n_iter: int = 200):
         ``(N, 2)`` array, never longer than the input path.
     """
     # BEGIN TODO 5
-    raise NotImplementedError("TODO 5 chưa làm")
+    pts = [np.asarray(p, dtype=float) for p in path]
+    for _ in range(n_iter):
+        if len(pts) <= 2:
+            break
+        a = int(rng.integers(0, len(pts)))
+        b = int(rng.integers(0, len(pts)))
+        i, j = (a, b) if a < b else (b, a)
+        if j - i < 2:
+            continue
+        if is_free(pts[i], pts[j]):
+            pts = pts[:i + 1] + pts[j:]
+    return np.asarray(pts, dtype=float)
     # END TODO 5
 
 
@@ -201,7 +357,18 @@ def path_curvature(path, spacing: float = 0.05) -> np.ndarray:
     (empty if fewer than 3 points).
     """
     # BEGIN TODO 5
-    raise NotImplementedError("TODO 5 chưa làm")
+    pts = resample(np.asarray(path, dtype=float), spacing)
+    if len(pts) < 3:
+        return np.zeros(0, dtype=float)
+    a, b, c = pts[:-2], pts[1:-1], pts[2:]
+    ab = b - a
+    bc = c - b
+    ca = a - c
+    ac = c - a
+    cross = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
+    denom = np.linalg.norm(ab, axis=1) * np.linalg.norm(bc, axis=1) * np.linalg.norm(ca, axis=1)
+    safe = np.where(denom > 1e-12, denom, 1.0)
+    return np.where(denom > 1e-12, 2.0 * cross / safe, 0.0)
     # END TODO 5
 
 
