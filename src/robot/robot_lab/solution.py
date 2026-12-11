@@ -38,7 +38,11 @@ def fk_2link(q, l1: float = 0.4, l2: float = 0.3) -> np.ndarray:
         End-effector position ``array([x, y])``.
     """
     # BEGIN TODO 1
-    raise NotImplementedError("TODO 1 chưa làm")
+    q1, q2 = q
+    x = l1 * math.cos(q1) + l2 * math.cos(q1 + q2)
+    y = l1 * math.sin(q1) + l2 * math.sin(q1 + q2)
+
+    return np.array([x, y], dtype=float)
     # END TODO 1
 
 
@@ -51,7 +55,20 @@ def ik_2link(x: float, y: float, l1: float = 0.4, l2: float = 0.3, elbow_up: boo
         Both angles wrapped to ``[-pi, pi)``.
     """
     # BEGIN TODO 1
-    raise NotImplementedError("TODO 1 chưa làm")
+    furthest_squared = (l1 + l2)**2
+    nearest_squared = (l1 - l2)**2
+    distance = x**2 + y**2
+
+    if nearest_squared > distance or distance > furthest_squared: return None
+
+    c = (distance - l1**2 - l2**2) / (2*l1*l2)
+    c = np.clip(c, -1.0, 1.0)
+    q2 = math.acos(c)
+
+    if elbow_up: q2 = -q2
+    q1 = math.atan2(y, x) - math.atan2(l2 * math.sin(q2), l1 + l2 * math.cos(q2))
+
+    return wrap([q1, q2])
     # END TODO 1
 
 
@@ -60,7 +77,28 @@ def inflate_grid(occ, res: float, radius: float):
     """Grow every occupied cell by a disc of ``radius`` metres (a cell is occupied if its centre is within
     ``radius`` of an occupied cell centre). ``radius <= 0`` returns a copy."""
     # BEGIN TODO 2
-    raise NotImplementedError("TODO 2 chưa làm")
+    occ_arr = np.asarray(occ, dtype=bool)
+    if radius <= 0:
+        return occ_arr.copy()
+
+    r = radius / res
+    k = int(math.floor(r + 1e-12))
+    out = occ_arr.copy()
+    nx, ny = occ_arr.shape
+
+    for di in range(-k, k + 1):
+        if abs(di) >= nx:
+            continue
+        for dj in range(-k, k + 1):
+            if abs(dj) >= ny or di * di + dj * dj > r * r + 1e-12:
+                continue
+            src_i = slice(max(0, -di), nx - max(0, di))
+            src_j = slice(max(0, -dj), ny - max(0, dj))
+            dst_i = slice(max(0, di), nx - max(0, -di))
+            dst_j = slice(max(0, dj), ny - max(0, -dj))
+            out[dst_i, dst_j] |= occ_arr[src_i, src_j]
+
+    return out
     # END TODO 2
 
 
@@ -78,7 +116,19 @@ def scan_to_grid(ranges, angles, pose, spec: GridSpec, max_range: float = 6.0, i
         ``(hits, occ_inflated)``: the raw hit grid (use it as ``occ`` for the next scan) and the inflated grid.
     """
     # BEGIN TODO 2
-    raise NotImplementedError("TODO 2 chưa làm")
+    hits = np.zeros(spec.shape, dtype=bool) if occ is None else np.array(occ, dtype=bool, copy=True)
+    x, y, yaw = pose
+    for r, ang in zip(ranges, angles):
+        if r >= max_range:
+            continue
+        theta = yaw + ang
+        px = x + r * math.cos(theta)
+        py = y + r * math.sin(theta)
+        i = int(math.floor((px - spec.x0) / spec.res + 1e-9))
+        j = int(math.floor((py - spec.y0) / spec.res + 1e-9))
+        if spec.inside((i, j)):
+            hits[i, j] = True
+    return hits, inflate_grid(hits, spec.res, inflate)
     # END TODO 2
 
 
