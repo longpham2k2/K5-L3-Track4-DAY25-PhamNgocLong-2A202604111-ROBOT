@@ -498,5 +498,77 @@ def navigate_replan(world, lookahead: float = 0.6, v_ref: float = 0.6, res: floa
         ``{"status": "goal"|"collision"|"timeout"|"no_path", "time", "traj", "n_replans", "map_hits": int}``.
     """
     # BEGIN BONUS
-    raise NotImplementedError("bonus chưa làm")
+    x0, y0, x1, y1 = world.bounds
+    spec = GridSpec(x0, y0, res, int(math.ceil((x1 - x0) / res)), int(math.ceil((y1 - y0) / res)))
+    hits = np.zeros(spec.shape, dtype=bool)
+    rng = np.random.default_rng(seed)
+
+    s0 = world.start
+    state = np.array([float(s0[0]), float(s0[1]), float(s0[2]), 0.0, 0.0], dtype=float)
+    traj = [state.copy()]
+    goal_pt = np.asarray(world.goal, dtype=float)
+
+    def to_cell_clamped(xy):
+        i = max(0, min(spec.nx - 1, int(math.floor((xy[0] - spec.x0) / spec.res + 1e-9))))
+        j = max(0, min(spec.ny - 1, int(math.floor((xy[1] - spec.y0) / spec.res + 1e-9))))
+        return (i, j)
+
+    def clear_disc(grid, cell):
+        if not grid[cell]:
+            return
+        r = inflate / res
+        k = int(math.floor(r + 1e-12))
+        ci, cj = cell
+        for di in range(-k, k + 1):
+            for dj in range(-k, k + 1):
+                if di * di + dj * dj <= r * r + 1e-12:
+                    ni, nj = ci + di, cj + dj
+                    if spec.inside((ni, nj)):
+                        grid[ni, nj] = False
+
+    n_steps = int(round(max_time / DT))
+    replan_steps = max(1, int(round(replan_every / DT)))
+    n_replans = 0
+    pts = None
+    idx = 0
+
+    for step_i in range(n_steps):
+        dist_goal = float(np.linalg.norm(state[:2] - goal_pt))
+        if dist_goal <= goal_tol:
+            return {"status": "goal", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float),
+                    "n_replans": n_replans, "map_hits": int(hits.sum())}
+
+        if step_i % replan_steps == 0:
+            ranges, angles = lidar_scan(world, state[:3], n_beams, noise_std=noise_std, rng=rng)
+            hits, occ_inf = scan_to_grid(ranges, angles, state[:3], spec, inflate=inflate, occ=hits)
+            start_cell = to_cell_clamped(state[:2])
+            goal_cell = to_cell_clamped(goal_pt)
+            clear_disc(occ_inf, start_cell)
+            clear_disc(occ_inf, goal_cell)
+            cell_path, _ = astar(occ_inf, start_cell, goal_cell)
+            n_replans += 1
+            if cell_path is None:
+                return {"status": "no_path", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float),
+                        "n_replans": n_replans, "map_hits": int(hits.sum())}
+            raw_pts = spec.to_xy(cell_path)
+            raw_pts[0] = state[:2]
+            raw_pts[-1] = goal_pt
+            pts = resample(raw_pts, 0.05)
+            idx = 0
+
+        v_cmd = v_ref
+        if dist_goal < lookahead:
+            v_cmd = max(0.1, v_ref * (dist_goal / lookahead))
+
+        v, w, idx, _ = pure_pursuit(state[:3], pts, idx, lookahead, v_ref=v_cmd)
+        state = unicycle_step(state, v, w, DT)
+        traj.append(state.copy())
+
+        if world.collides(state[:2]):
+            return {"status": "collision", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float),
+                    "n_replans": n_replans, "map_hits": int(hits.sum())}
+
+    status = "goal" if float(np.linalg.norm(state[:2] - goal_pt)) <= goal_tol else "timeout"
+    return {"status": status, "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float),
+            "n_replans": n_replans, "map_hits": int(hits.sum())}
     # END BONUS
