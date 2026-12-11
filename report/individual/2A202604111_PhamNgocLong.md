@@ -10,7 +10,7 @@ Lấy số đo từ `results.json` và `results/*.csv`. Với phép tính tay, g
 
 | TN | Dự đoán (chép từ `results.json`) | Kết quả đo | Đúng / sai | Vì sao |
 |---|---|---|---|---|
-| A | <điền dự đoán A> | <điền cặp planner × `l_d` thắng, cặp nào va chạm> | <điền> | <điền> |
+| A | A* và làm mượt ở `l_d` 0,6 m thắng vì shortcut giảm độ cong và chiều dài đường, trong khi `l_d`=0,3 m dễ giật hoặc chậm khi cua gấp và `l_d`=1,0 m dễ cắt góc va tường | Trên `tuning`, `astar_smooth` × `l_d` = 0,3 m thắng (5/5 tới đích, 12,93 s); `l_d` = 0,6 m có 1/5 va chạm ở mọi planner và `l_d` = 1,0 m va chạm 2–4/5 | Đúng một phần | Đúng ở chỗ `astar_smooth` thắng và `l_d` = 1,0 m hay cắt góc va tường, nhưng sai ở mức `l_d` tối ưu: `0,3 m` giữ `cte_rms_med` ≈ 0,033 m nên không va chạm, còn `0,6 m` đã có `cte_rms_med` ≈ 0,076 m vượt biên an toàn ~0,05 m gây va chạm |
 | B | <điền dự đoán B> | <điền hình dạng ranh giới theo `W × l_d`> | <điền> | <điền> |
 
 ## 1. Tay máy và lưới chiếm chỗ
@@ -34,14 +34,14 @@ Seed tuning, `v_ref` = 0,6 m/s. Mỗi ô: tới đích / va chạm (trên 5), th
 
 | Planner | `l_d` = 0,3 m | `l_d` = 0,6 m | `l_d` = 1,0 m | Lập kế hoạch (ms, trung vị) | Độ cong lớn nhất (1/m, trung vị) |
 |---|---|---|---|---|---|
-| A* | <điền> | <điền> | <điền> | <điền> | <điền> |
-| A* + làm mượt | <điền> | <điền> | <điền> | <điền> | <điền> |
-| RRT* | <điền> | <điền> | <điền> | <điền> | <điền> |
-| RRT* + làm mượt | <điền> | <điền> | <điền> | <điền> | <điền> |
+| A* | 5 / 0, 13,28 s | 4 / 1, 12,78 s | 2 / 3, 12,93 s | 8,11 | 15,26 |
+| A* + làm mượt | 5 / 0, 12,93 s | 4 / 1, 12,56 s | 1 / 4, 12,90 s | 9,15 | 10,22 |
+| RRT* | 5 / 0, 13,04 s | 4 / 1, 12,66 s | 3 / 2, 13,93 s | 113,61 | 12,23 |
+| RRT* + làm mượt | 5 / 0, 12,97 s | 4 / 1, 12,60 s | 3 / 2, 13,92 s | 113,20 | 13,16 |
 
-- Cặp được chọn trên seed tuning: <điền planner, `l_d`>. Trên 5 seed eval: tới đích <điền>/5, thời gian TB <điền> s, CTE rms trung vị <điền> m, khoảng hở nhỏ nhất <điền> m.
-- Thời gian lập kế hoạch: <điền so A* và RRT*, có số `n_expanded` / `n_nodes`>.
-- Cơ chế của các lượt va chạm: <điền, dựa trên số đo (ví dụ khoảng hở nhỏ nhất, độ cong), có ít nhất một phép tính>.
+- Cặp được chọn trên seed tuning: `astar_smooth`, `l_d` = 0,3 m (theo tiêu chí tỉ lệ tới đích 5/5 rồi thời gian TB nhỏ nhất 12,93 s). Trên 5 seed eval: tới đích 5/5, thời gian TB 11,76 s, CTE rms trung vị 0,031 m, khoảng hở nhỏ nhất 0,034 m.
+- Thời gian lập kế hoạch: `A*` (trung vị 8,11 ms, `n_expanded` trung vị 2879 ô) nhanh hơn khoảng 14× so với `RRT*` (trung vị 113,61 ms, `n_nodes` trung vị 1113 nút), vì `RRT*` phải lấy mẫu ngẫu nhiên 1500 vòng và kiểm tra va chạm đoạn thẳng cho láng giềng trong bán kính nối lại.
+- Cơ chế của các lượt va chạm: Đường quy hoạch đi sát mép C-space (làm phồng 0,25 m cho robot bán kính 0,20 m, tức biên an toàn chỉ ~0,05 m; ở `l_d` = 0,3 m khoảng hở nhỏ nhất đo được là 0,035–0,087 m). Khi tăng `l_d` lên 0,6 m và 1,0 m, pure pursuit cắt góc mạnh hơn nên `cte_rms_med` tăng từ 0,033 m (`l_d` = 0,3 m) lên 0,074–0,077 m (`l_d` = 0,6 m) và 0,165–0,172 m (`l_d` = 1,0 m), vượt quá biên an toàn 0,05 m và đẩy khoảng hở nhỏ nhất xuống âm (-0,001 m đến -0,011 m), gây va chạm ở khúc cua.
 
 ## 3. Câu hỏi mở: khoảng nhìn trước × bề rộng hành lang (TN B)
 
@@ -82,4 +82,4 @@ Chỉ giữ và điền các dòng bonus bạn đã làm. Xóa cả mục này n
 Antigravity: hướng dẫn code và hỗ trợ tôi debug code cho checkpoint 1.
 Tài liệu công thức lấy từ video bài giảng, để code checkpoint 1.
 Antigravity: Giúp tôi điền báo cáo phần 1, tôi đã tự tính tay IK trên điểm (0.5, 0.2), chỉ nhờ Antigravity trình bày.
-Antigravity: code giúp tôi checkpoint 2
+Antigravity: code giúp tôi checkpoint 2, checkpoint 3 (TODO 6–7), gợi ý dự đoán TN A và tổng hợp số liệu từ `results.json` vào báo cáo phần 2.

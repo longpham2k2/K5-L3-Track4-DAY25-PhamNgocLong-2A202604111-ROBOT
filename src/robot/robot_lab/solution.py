@@ -392,7 +392,46 @@ def pure_pursuit(pose, path, idx: int, lookahead: float, v_ref: float = 0.6, w_m
         ``(v, w, idx, target)``.
     """
     # BEGIN TODO 6
-    raise NotImplementedError("TODO 6 chưa làm")
+    x, y, yaw = (float(pose[0]), float(pose[1]), float(pose[2]))
+    pts = np.asarray(path, dtype=float)
+    n = len(pts)
+
+    end = idx
+    arc = 0.0
+    while end + 1 < n:
+        seg = float(np.hypot(pts[end + 1, 0] - pts[end, 0], pts[end + 1, 1] - pts[end, 1]))
+        if arc + seg > 2.0 * lookahead:
+            break
+        arc += seg
+        end += 1
+
+    window = pts[idx:end + 1]
+    dists_win = np.hypot(window[:, 0] - x, window[:, 1] - y)
+    idx = idx + int(np.argmin(dists_win))
+
+    target = pts[-1]
+    for j in range(idx, n):
+        if math.hypot(pts[j, 0] - x, pts[j, 1] - y) >= lookahead:
+            target = pts[j]
+            break
+
+    alpha = float(wrap(math.atan2(target[1] - y, target[0] - x) - yaw))
+    if abs(alpha) > math.pi / 2.0:
+        v = 0.0
+        w = float(w_max * (1.0 if alpha >= 0.0 else -1.0))
+    else:
+        L = math.hypot(target[0] - x, target[1] - y)
+        if L < 1e-9:
+            v, w = 0.0, 0.0
+        else:
+            v = float(v_ref)
+            w = 2.0 * v * math.sin(alpha) / L
+            if abs(w) > w_max:
+                scale = w_max / abs(w)
+                w = math.copysign(w_max, w)
+                v = v * scale
+
+    return float(v), float(w), int(idx), target
     # END TODO 6
 
 
@@ -414,7 +453,34 @@ def navigate(world, path, lookahead: float = 0.6, v_ref: float = 0.6, max_time: 
         ``{"status": str, "time": float, "traj": (T+1, 5) array of states including the start}``.
     """
     # BEGIN TODO 7
-    raise NotImplementedError("TODO 7 chưa làm")
+    pts = resample(np.asarray(path, dtype=float), 0.05)
+    s0 = world.start if start_pose is None else start_pose
+    state = np.array([float(s0[0]), float(s0[1]), float(s0[2]), 0.0, 0.0], dtype=float)
+    traj = [state.copy()]
+
+    idx = 0
+    goal_pt = pts[-1]
+    n_steps = int(round(max_time / DT))
+
+    for _ in range(n_steps):
+        dist_goal = float(np.linalg.norm(state[:2] - goal_pt))
+        if dist_goal <= goal_tol:
+            return {"status": "goal", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float)}
+
+        v_cmd = v_ref
+        if dist_goal < lookahead:
+            v_cmd = max(0.1, v_ref * (dist_goal / lookahead))
+
+        v, w, idx, _ = pure_pursuit(state[:3], pts, idx, lookahead, v_ref=v_cmd)
+        state = unicycle_step(state, v, w, DT)
+        traj.append(state.copy())
+
+        if world.collides(state[:2]):
+            return {"status": "collision", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float)}
+
+    if float(np.linalg.norm(state[:2] - goal_pt)) <= goal_tol:
+        return {"status": "goal", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float)}
+    return {"status": "timeout", "time": (len(traj) - 1) * DT, "traj": np.asarray(traj, dtype=float)}
     # END TODO 7
 
 
